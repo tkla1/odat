@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*
-import string
+import string, os
+
+# Project root (the folder holding odat.py, accounts/, resources/ and conf/), so that
+# ODAT finds its data files whatever the current directory is (e.g. a Homebrew install)
+ODAT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DESCRIPTION = r"""
             _  __   _  ___ 
@@ -22,11 +26,11 @@ MAX_HELP_POSITION=22
 MAX_SUB_HELP_POSITION=45
 MAX_SPECIAL_SUB_HELP_POSITION = 60
 MAX_HELP_WIDTH = 150
-DEFAULT_SID_FILE = "resources/sids.txt"
-DEFAULT_SERVICE_NAME_FILE = "resources/sids.txt"
-DEFAULT_ACCOUNT_FILE = "accounts/accounts.txt"
-DEFAULT_LOGINS_FILE = "accounts/logins.txt"
-DEFAULT_PWDS_FILE = "accounts/pwds.txt"
+DEFAULT_SID_FILE = os.path.join(ODAT_ROOT, "resources", "sids.txt")
+DEFAULT_SERVICE_NAME_FILE = os.path.join(ODAT_ROOT, "resources", "sids.txt")
+DEFAULT_ACCOUNT_FILE = os.path.join(ODAT_ROOT, "accounts", "accounts.txt")
+DEFAULT_LOGINS_FILE = os.path.join(ODAT_ROOT, "accounts", "logins.txt")
+DEFAULT_PWDS_FILE = os.path.join(ODAT_ROOT, "accounts", "pwds.txt")
 DEFAULT_TIME_SLEEP = 0
 DEFAULT_SID_CHARSET = string.ascii_uppercase
 EXIT_NO_SIDS = 100

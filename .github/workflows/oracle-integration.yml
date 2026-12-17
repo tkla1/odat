@@ -1,0 +1,128 @@
+name: Oracle Free integration (Linux ARM64)
+
+# Runs testAllOdatModules.sh on an ARM64 Ubuntu runner against Oracle AI
+# Database 26ai Free (gvenzl/oracle-free, a multi-arch image) started as a
+# service container. ODAT runs in thick mode with the Linux ARM64 Instant Client.
+#
+# Tests that Oracle Free cannot support, or that cannot run on a hosted runner,
+# are listed in tests/profiles/oracle-free. They are reported, not counted as
+# failures. Everything else must pass.
+
+on:
+  push:
+    branches: [master-python3]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: "Only run tests whose command matches this extended regex (empty: all)"
+        required: false
+        default: ""
+  schedule:
+    # Weekly, to notice when a new Oracle Free or Instant Client release breaks ODAT
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: ubuntu-24.04-arm + Oracle Free
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      ORACLE_PASSWORD: OdatCi_2026
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-faststart
+        env:
+          ORACLE_PASSWORD: OdatCi_2026
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 30s
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the runner is ARM64
+        run: |
+          uname -m
+          test "$(uname -m)" = "aarch64"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Install Oracle Instant Client (Basic Light, Linux ARM64)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libaio1t64 unzip
+          # Instant Client links against libaio.so.1, Ubuntu 24.04 ships libaio.so.1t64
+          sudo ln -sf /usr/lib/aarch64-linux-gnu/libaio.so.1t64 /usr/lib/aarch64-linux-gnu/libaio.so.1
+          curl -fsSL --retry 4 -o /tmp/ic.zip \
+            https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linux-arm64.zip
+          sudo mkdir -p /opt/oracle
+          sudo unzip -q -o /tmp/ic.zip -d /opt/oracle
+          ic_dir="$(ls -d /opt/oracle/instantclient_* | sort -V | tail -1)"
+          echo "$ic_dir" | sudo tee /etc/ld.so.conf.d/oracle-instantclient.conf
+          sudo ldconfig
+          python -c "import oracledb; oracledb.init_oracle_client(); print('thick mode, client', oracledb.clientversion())"
+
+      - name: Wait for the database
+        run: |
+          cid="${{ job.services.oracle.id }}"
+          for i in $(seq 1 60); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' "$cid")"
+            echo "health: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 10
+          done
+          docker logs "$cid" | tail -50
+          exit 1
+
+      - name: Run ODAT module tests
+        env:
+          ODAT_TEST_HOST: 127.0.0.1
+          ODAT_TEST_PORT: 1521
+          ODAT_TEST_SERVICE: FREEPDB1
+          ODAT_TEST_USER: SYSTEM
+          ODAT_TEST_PASSWORD: ${{ env.ORACLE_PASSWORD }}
+          ODAT_TEST_PROFILE: oracle-free
+          ODAT_TEST_FILTER: ${{ github.event.inputs.filter }}
+          ODAT_TEST_WAIT: 120
+          ODAT_TEST_TIMEOUT: 600
+          ODAT_TEST_LOG_DIR: odat-test-logs
+          ODAT_TEST_REPORT: odat-test-report.md
+          ODAT_BIN: python ./odat.py
+        run: ./testAllOdatModules.sh
+
+      - name: Publish the test report
+        if: always()
+        run: |
+          [ -f odat-test-report.md ] && cat odat-test-report.md >> "$GITHUB_STEP_SUMMARY"
+          docker logs "${{ job.services.oracle.id }}" > odat-test-logs/oracle-container.log 2>&1 || true
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: odat-test-logs
+          path: |
+            odat-test-logs/
+            odat-test-report.md
+          retention-days: 14

@@ -1,0 +1,21 @@
+# Profile for testAllOdatModules.sh against Oracle AI Database Free
+# (gvenzl/oracle-free, connected as SYSTEM to the FREEPDB1 pluggable database).
+#
+# Format: kind | extended regex matched against the test command | reason
+#   skip         the test is not run
+#   unsupported  the test runs, and a failure is reported but not counted
+#                (a pass is reported as XPASS: remove the entry then)
+# Keep a reason on every line, so that a real regression is never hidden silently.
+
+# --- Not run in CI ---------------------------------------------------------
+skip | ^sudo | needs root and raw packet capture (stealremotepwds), not possible on a hosted runner
+skip | odat\.py all -s [^ ]+ -p [0-9]+$ | full default account list: Oracle delays each failed logon by about 1s, so this takes 10+ min. The accounts_small variant still runs
+skip | odat\.py all .*--no-alias-like-sid | same full account list as above, too slow with the failed-logon delay
+skip | odat\.py all -s [^ ]+ -p [0-9]+ -[dn] [^ ]+$ | same full account list as above, too slow with the failed-logon delay
+skip | odat\.py passwordguesser -s [^ ]+ -p [0-9]+ -[dn] [^ ]+$ | same full account list as above. The accounts_small variant still runs
+
+# --- Unsupported on Oracle Free --------------------------------------------
+# None so far: on gvenzl/oracle-free:23-faststart (23.26.4) every test that runs
+# exits cleanly. Note that "pass" means no crash and no error exit. A module can
+# still report that it is not usable (for example UTL_HTTP without a network ACL),
+# which is the expected result for a default database.

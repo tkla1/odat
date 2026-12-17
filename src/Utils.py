@@ -318,3 +318,25 @@ def getHostsFromFile(filename):
 	logging.debug("Hosts stored in {0}: {1}".format(filename, hosts))
 	return hosts
 
+
+
+def getOracleClientLibDir(args=None):
+	'''
+	Returns the folder holding the Oracle Instant Client libraries to give to
+	oracledb.init_oracle_client(lib_dir=...), or None to let python-oracledb
+	use its default search.
+	The folder is only ever given explicitly, never searched for:
+	1. the --client-lib-dir option
+	2. the ODAT_ORACLE_CLIENT_LIB_DIR env variable (e.g. set by a Homebrew wrapper)
+	On macOS, DYLD_LIBRARY_PATH cannot be relied on (it is stripped from
+	processes started through protected binaries such as /usr/bin/env), so one
+	of these is needed there. On Linux, ldconfig or LD_LIBRARY_PATH also work.
+	'''
+	libDir = None
+	if args is not None:
+		libDir = args.get('client-lib-dir')
+	if not libDir:
+		libDir = os.environ.get('ODAT_ORACLE_CLIENT_LIB_DIR')
+	if not libDir:
+		return None
+	return os.path.expanduser(libDir)

@@ -33,6 +33,7 @@ from Utils import (areEquals,
 				   getCredentialsFormated,
 				   getSIDorServiceNameWithType,
 				   getHostsFromFile,
+				   getOracleClientLibDir,
 				   Tee)
 
 from Constants import *
@@ -482,6 +483,7 @@ def main():
 	PPconnection.add_argument('-P', dest='password', required=False, default=None, help='Oracle password')
 	PPconnection.add_argument('-d', dest='sid', required=False, default=None, help='Oracle System ID (SID)')
 	PPconnection.add_argument('-n', dest='serviceName', required=False, default=None, help='Oracle Service Name')
+	PPconnection.add_argument('--client-lib-dir', dest='client-lib-dir', required=False, default=None, metavar='DIR', help='macOS: folder of the Oracle Instant Client (default: ODAT_ORACLE_CLIENT_LIB_DIR env variable). On Linux, use ldconfig or LD_LIBRARY_PATH instead')
 	PPconnection.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
 	PPconnection.add_argument('--sysdba', dest='SYSDBA', action='store_true', default=False, help='connection as SYSDBA')
 	PPconnection.add_argument('--sysoper', dest='SYSOPER', action='store_true', default=False, help='connection as SYSOPER')
@@ -828,14 +830,20 @@ def main():
 	else:
 		if ipOrNameServerHasBeenGiven(args) == False :
 			return EXIT_MISS_ARGUMENT
+	libDir = None
 	try:
-		cfgPath = str(Path("./conf/").resolve())
+		cfgPath = os.path.join(ODAT_ROOT, "conf")
 		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+		libDir = getOracleClientLibDir(args)
+		if libDir is not None:
+			logging.info(f"Using Oracle Client libraries from {libDir}")
+		oracledb.init_oracle_client(lib_dir=libDir, config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
 		logging.info("python-oracledb is well configured according to parameters (thick mode)")
 		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
 	except Exception as e:
 		logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
+		if libDir is None and sys.platform == 'darwin':
+			logging.error("On macOS, give the Oracle Instant Client folder with --client-lib-dir or the ODAT_ORACLE_CLIENT_LIB_DIR env variable")
 	logging.debug("python-oracledb Version: {0}".format(oracledb.version))
 	msg = '[+] Target: {0}:{1}'.format(args['server'], args['port'])
 	if args.get('sid') is not None:
