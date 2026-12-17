@@ -832,7 +832,7 @@ def main():
 			return EXIT_MISS_ARGUMENT
 	libDir = None
 	try:
-		cfgPath = str(Path("./conf/").resolve())
+		cfgPath = os.path.join(ODAT_ROOT, "conf")
 		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
 		libDir = getOracleClientLibDir(args)
 		if libDir is not None:
