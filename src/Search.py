@@ -3,7 +3,6 @@
 
 from OracleDatabase import OracleDatabase
 import logging, os, warnings
-from openpyxl import Workbook
 # Suppress openpyxl warning about sheet names > 31 chars.
 # This can happen because openpyxl's internal duplicate handling may append
 # a suffix after our own truncation. The file is still valid.
@@ -108,6 +107,7 @@ class Search (OracleDatabase):
 		if dumpFile is not None:
 			baseName = os.path.splitext(dumpFile)[0]
 			xlsxPath = baseName + '.xlsx'
+			from openpyxl import Workbook #imported only when an XLSX file is written (slow import)
 			wb = Workbook(write_only=True)
 		if tableNames is None or tableNames == []:
 			logging.debug("Getting all no system tables accessible with the current user")
@@ -397,6 +397,7 @@ class Search (OracleDatabase):
 			# is not buffered whole in memory.
 			baseName = os.path.splitext(dumpFile)[0]
 			xlsxPath = baseName + '.xlsx'
+			from openpyxl import Workbook #imported only when an XLSX file is written (slow import)
 			wb = Workbook(write_only=True)
 		# First pass: build a list of (owner, table_name, columns) tasks (resolve dumpArgs unless pre-resolved)
 		tasks = []
