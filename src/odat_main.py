@@ -2,18 +2,22 @@
 # -*- coding: utf-8 -*-
 
 from sys import exit,stdout,version_info
-from libnmap.parser import NmapParser
 import socket
 if version_info[0] < 3:
 	print("ERROT: Python 3 has to be used for this version of ODAT")
 	exit(99)
 
 #PYTHON_ARGCOMPLETE_OK
-try:
-	import argcomplete
-	ARGCOMPLETE_AVAILABLE = True
-except ImportError:
-	ARGCOMPLETE_AVAILABLE = False
+# argcomplete only does something when the shell asks for completions (it then sets
+# _ARGCOMPLETE), so it is only imported in that case.
+import os as _os
+ARGCOMPLETE_AVAILABLE = False
+if "_ARGCOMPLETE" in _os.environ:
+	try:
+		import argcomplete
+		ARGCOMPLETE_AVAILABLE = True
+	except ImportError:
+		pass
 #PYTHON_COLORLOG_OK
 try:
 	from colorlog import ColoredFormatter
@@ -21,9 +25,8 @@ try:
 except ImportError:
 	COLORLOG_AVAILABLE = False
 
-import argparse, logging, platform, oracledb, string, os, sys
+import argparse, importlib, logging, platform, string, os, sys
 from pathlib import Path
-from libnmap.parser import NmapParser
 from Utils import (areEquals,
 				   configureLogging,
 				   ErrorSQLRequest,
@@ -37,31 +40,21 @@ from Utils import (areEquals,
 
 from Constants import *
 from Output import Output
-from Tnscmd import runTnsCmdModule
-from UtlFile import UtlFile, runUtlFileModule
-from DbmsAdvisor import DbmsAdvisor,runDbmsadvisorModule
-from DbmsScheduler import DbmsScheduler,runDbmsSchedulerModule
-from UtlHttp import UtlHttp,runUtlHttpModule
-from HttpUriType import HttpUriType,runHttpUriTypeModule
-from Java import Java,runjavaModule
-from PasswordGuesser import PasswordGuesser, runPasswordGuesserModule
-from SIDGuesser import runSIDGuesserModule
-from SMB import SMB, runSMBModule
-from Ctxsys import Ctxsys,runCtxsysModule
-from Passwords import Passwords,runPasswordsModule
-from DbmsXslprocessor import DbmsXslprocessor,runDbmsXslprocessorModule
-from ExternalTable import ExternalTable,runExternalTableModule
-from UtlTcp import UtlTcp,runUtlTcpModule
-from DbmsLob import DbmsLob,runDbmsLob
-from CVE_2012_3137 import CVE_2012_3137,runCVE20123137Module
-from Oradbg import Oradbg,runOradbgModule
-from UsernameLikePassword import UsernameLikePassword,runUsernameLikePassword
-from Search import runSearchModule
-from Unwrapper import runUnwrapperModule
-from PrivilegeEscalation import PrivilegeEscalation, runPrivilegeEscalationModule
-from CVE_XXXX_YYYY import CVE_XXXX_YYYY, runCVEXXXYYYModule
-from OracleDatabase import OracleDatabase
-from ServiceNameGuesser import runServiceNameGuesserModule
+
+# Attack modules (and their heavy dependencies: python-oracledb, scapy, openpyxl,
+# pycryptodome, passlib...) are NOT imported here. Importing all of them took most
+# of ODAT's startup time, even for "odat -h". Each module is imported only when the
+# chosen sub-command runs (see lazyRun()), or inside the functions that use it.
+
+def lazyRun(moduleName, functionName):
+	'''
+	Return a function which imports moduleName on first call and runs its functionName(args).
+	Used as the "func" default of each sub-command parser.
+	'''
+	def run(args):
+		return getattr(importlib.import_module(moduleName), functionName)(args)
+	run.__name__ = functionName
+	return run
 
 class MyFormatter(argparse.RawTextHelpFormatter):
 	"""
@@ -116,6 +109,7 @@ def runAllModulesOnEachHost(args):
 	Run all modules for all targets
 	'''
 	if args['nmap-file'] != None:
+		from libnmap.parser import NmapParser
 		nmapReport = NmapParser.parse_fromfile(args['nmap-file'])
 		for aHost in nmapReport.hosts:
 			hostAdress = aHost.address
@@ -155,6 +149,7 @@ def checkIfWorkingTnsListener(args, timeoutTCP=10):
 		logging.debug("TCP error: {0}".format(str(e)))
 		return False
 	socks.close()
+	from OracleDatabase import OracleDatabase
 	odb = OracleDatabase(args)
 	statusWorking = odb.isWorkingTnsListener()
 	if statusWorking == False:
@@ -170,6 +165,10 @@ def runAllModules(args):
 	Returns True if all tests have been checked if possible.
 	Returns False if TNS listener is not well configured
 	'''
+	from SIDGuesser import runSIDGuesserModule
+	from ServiceNameGuesser import runServiceNameGuesserModule
+	from PasswordGuesser import PasswordGuesser
+	from UsernameLikePassword import runUsernameLikePassword
 	if checkIfWorkingTnsListener(args, timeoutTCP=args['timeout-tcp-check']) == False:
 		return False
 	connectionInformationSID, connectionInformationServiceName = {}, {} #Store valid/given connection strings
@@ -352,6 +351,23 @@ def runAllAuthenticatedModules(args, username, password, sid=None, serviceName=N
 	sid or serviceName has to be given.
 	:return: None if an error, returns True if no problem
 	"""
+	from OracleDatabase import OracleDatabase
+	from UtlHttp import UtlHttp
+	from HttpUriType import HttpUriType
+	from UtlFile import UtlFile
+	from Java import Java
+	from DbmsAdvisor import DbmsAdvisor
+	from DbmsScheduler import DbmsScheduler
+	from Ctxsys import Ctxsys
+	from Passwords import Passwords
+	from DbmsXslprocessor import DbmsXslprocessor
+	from ExternalTable import ExternalTable
+	from Oradbg import Oradbg
+	from DbmsLob import DbmsLob
+	from SMB import SMB
+	from PrivilegeEscalation import PrivilegeEscalation
+	from CVE_XXXX_YYYY import CVE_XXXX_YYYY
+	from CVE_2012_3137 import CVE_2012_3137
 	if sid == None and serviceName == None:
 		logging.critical("A SID or Service Name has to be given in runAllAuthenticatedModules()")
 		return None
@@ -427,7 +443,7 @@ def runAllAuthenticatedModules(args, username, password, sid=None, serviceName=N
 def configureLogging(args):
 	'''
 	Configure le logging
-	'''	
+	'''
 	logformatNoColor = "%(asctime)s %(levelname)-3s -: %(message)s"
 	logformatColor   = "%(bg_black)s%(asctime)s%(reset)s %(log_color)s%(levelname)-3s%(reset)s %(bold_black)s-:%(reset)s %(log_color)s%(message)s%(reset)s"#%(bold_black)s%(name)s:%(reset)s
 	datefmt = "%H:%M:%S"
@@ -541,6 +557,7 @@ def main():
 	PPpassguesser.add_argument('--separator', dest='separator', default='/', help='separator between login and password (default: %(default)s)')
 	PPpassguesser.add_argument('--both-ul', dest='both-upper-lower', action='store_true', help='test each password in lower case and upper case (default: %(default)s)')
 	PPpassguesser.add_argument('--random-order', dest='random-order', action='store_true',help='test accounts in random order (default: %(default)s)')
+	PPpassguesser.add_argument('--threads', dest='threads', type=int, default=1, metavar='N', help='number of parallel login attempts (default: %(default)s = serial). Use >1 to emulate real-world attack speed against servers that throttle failed logins. Implies --force-retry and disables interactive prompts.')
 	#1.5- Parent parser: URL_HTTP
 	PPutlhttp = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPutlhttp._optionals.title = "http commands"
@@ -737,79 +754,79 @@ def main():
 	parser_all.set_defaults(func=runAllModulesOnEachHost,auditType='all')
 	#2.b- tnscmd
 	parser_tnscmd = subparsers.add_parser('tnscmd',parents=[PPoptional,PPconnection,PPTnsCmd,PPoutput], formatter_class=mySubFormatterClass, help='to communicate with the TNS listener')	
-	parser_tnscmd.set_defaults(func=runTnsCmdModule,auditType='tnscmd')
+	parser_tnscmd.set_defaults(func=lazyRun('Tnscmd','runTnsCmdModule'),auditType='tnscmd')
 	#2.b- tnspoison
 	parser_tnspoison = subparsers.add_parser('tnspoison',parents=[PPoptional,PPconnection,PPTnsPoison,PPTnsPoisonSub, PPoutput], formatter_class=mySubFormatterClass, help='to exploit TNS poisoning attack (SID required)')
-	parser_tnspoison.set_defaults(func=lambda args: __import__('Tnspoison').runTnsPoisonModule(args),auditType='tnspoison') #imported only when used (asyncore)
+	parser_tnspoison.set_defaults(func=lazyRun('Tnspoison','runTnsPoisonModule'),auditType='tnspoison') #imported only when used (asyncore)
 	#2.b- SIDGuesser
 	parser_sidGuesser = subparsers.add_parser('sidguesser',parents=[PPoptional,PPconnection,PPsidguesser,PPoutput], formatter_class=mySubFormatterClass, help='to know valid SIDs')
-	parser_sidGuesser.set_defaults(func=runSIDGuesserModule,auditType='sidGuesser')
+	parser_sidGuesser.set_defaults(func=lazyRun('SIDGuesser','runSIDGuesserModule'),auditType='sidGuesser')
 	# 2.b.2- ServiceNameGuesser
 	parser_serviceNameGuesser = subparsers.add_parser('snguesser', parents=[PPoptional, PPconnection, PPservicenameguesser, PPoutput], formatter_class=mySubFormatterClass, help='to know valid Service Name(s)')
-	parser_serviceNameGuesser.set_defaults(func=runServiceNameGuesserModule, auditType='serviceNameGuesser')
+	parser_serviceNameGuesser.set_defaults(func=lazyRun('ServiceNameGuesser','runServiceNameGuesserModule'), auditType='serviceNameGuesser')
 	#2.c- PasswordGuesser
 	parser_passwordGuesser = subparsers.add_parser('passwordguesser',parents=[PPoptional,PPconnection,PPpassguesser,PPoutput], formatter_class=mySubFormatterClass, help='to know valid credentials')
-	parser_passwordGuesser.set_defaults(func=runPasswordGuesserModule,auditType='passwordGuesser')
+	parser_passwordGuesser.set_defaults(func=lazyRun('PasswordGuesser','runPasswordGuesserModule'),auditType='passwordGuesser')
 	#2.d- UTL_HTTP
 	parser_utlhttp = subparsers.add_parser('utlhttp',parents=[PPoptional,PPconnection,PPutlhttp,PPoutput], formatter_class=mySubFormatterClass, help='to send HTTP requests or to scan ports')
-	parser_utlhttp.set_defaults(func=runUtlHttpModule,auditType='utl_http')
+	parser_utlhttp.set_defaults(func=lazyRun('UtlHttp','runUtlHttpModule'),auditType='utl_http')
 	#2.e- HTTPURITYPE
 	parser_httpuritype = subparsers.add_parser('httpuritype',parents=[PPoptional,PPconnection,PPhttpuritype,PPoutput], formatter_class=mySubFormatterClass, help='to send HTTP requests or to scan ports')
-	parser_httpuritype.set_defaults(func=runHttpUriTypeModule,auditType='httpuritype')
+	parser_httpuritype.set_defaults(func=lazyRun('HttpUriType','runHttpUriTypeModule'),auditType='httpuritype')
 	#2.e- UTL_TCP
 	parser_utltcp = subparsers.add_parser('utltcp',parents=[PPoptional,PPconnection,PPutltcp,PPoutput], formatter_class=mySubFormatterClass, help='to scan ports')
-	parser_utltcp.set_defaults(func=runUtlTcpModule,auditType='utltcp')
+	parser_utltcp.set_defaults(func=lazyRun('UtlTcp','runUtlTcpModule'),auditType='utltcp')
 	#2.f- CTXSYS
 	parser_ctxsys = subparsers.add_parser('ctxsys',parents=[PPoptional,PPconnection,PPctxsys,PPoutput], formatter_class=mySubFormatterClass, help='to read files')
-	parser_ctxsys.set_defaults(func=runCtxsysModule,auditType='ctxsys')
+	parser_ctxsys.set_defaults(func=lazyRun('Ctxsys','runCtxsysModule'),auditType='ctxsys')
 	#2.g- EXTERNAL TABLE
 	parser_externaltable = subparsers.add_parser('externaltable',parents=[PPoptional,PPconnection,PPexternaltable,PPoutput], formatter_class=mySubFormatterClass, help='to read files or to execute system commands/scripts')
-	parser_externaltable.set_defaults(func=runExternalTableModule,auditType='externaltable')
+	parser_externaltable.set_defaults(func=lazyRun('ExternalTable','runExternalTableModule'),auditType='externaltable')
 	#2.h- DBMS_XSLPROCESSOR
 	parser_dbmsxslprocessor = subparsers.add_parser('dbmsxslprocessor',parents=[PPoptional,PPconnection,PPdbmsxslprocessor,PPoutput], formatter_class=mySubFormatterClass, help='to upload files')
-	parser_dbmsxslprocessor.set_defaults(func=runDbmsXslprocessorModule,auditType='dbmsxslprocessor')
+	parser_dbmsxslprocessor.set_defaults(func=lazyRun('DbmsXslprocessor','runDbmsXslprocessorModule'),auditType='dbmsxslprocessor')
 	#2.i- DBMSADVISOR
 	parser_dbmsadvisor = subparsers.add_parser('dbmsadvisor',parents=[PPoptional,PPconnection,PPdbmsadvisor,PPoutput], formatter_class=mySubFormatterClass, help='to upload files')
-	parser_dbmsadvisor.set_defaults(func=runDbmsadvisorModule,auditType='dbmsadvisor')
+	parser_dbmsadvisor.set_defaults(func=lazyRun('DbmsAdvisor','runDbmsadvisorModule'),auditType='dbmsadvisor')
 	#2.j- UTL_FILE
 	parser_utlfile = subparsers.add_parser('utlfile',parents=[PPoptional,PPconnection,PPutlfile,PPoutput], formatter_class=mySubFormatterClass, help='to download/upload/delete files')
-	parser_utlfile.set_defaults(func=runUtlFileModule,auditType='utlfile')
+	parser_utlfile.set_defaults(func=lazyRun('UtlFile','runUtlFileModule'),auditType='utlfile')
 	#2.k- DBMSSCHEDULER
 	parser_dbmsscheduler = subparsers.add_parser('dbmsscheduler',parents=[PPoptional,PPconnection,PPdbmsscheduler,PPoutput], formatter_class=mySubFormatterClass, help='to execute system commands without a standard output')
-	parser_dbmsscheduler.set_defaults(func=runDbmsSchedulerModule,auditType='dbmsscheduler')
+	parser_dbmsscheduler.set_defaults(func=lazyRun('DbmsScheduler','runDbmsSchedulerModule'),auditType='dbmsscheduler')
 	#2.l- JAVA
 	parser_java = subparsers.add_parser('java',parents=[PPoptional,PPconnection,PPjava,PPoutput], formatter_class=mySubFormatterClass, help='to execute system commands')
-	parser_java.set_defaults(func=runjavaModule,auditType='java')
+	parser_java.set_defaults(func=lazyRun('Java','runjavaModule'),auditType='java')
 	#2.m- Passwords
 	parser_passwords = subparsers.add_parser('passwordstealer',parents=[PPoptional,PPconnection,PPpasswords,PPoutput], formatter_class=mySubFormatterClass, help='to get hashed Oracle passwords')
-	parser_passwords.set_defaults(func=runPasswordsModule,auditType='passwords')
+	parser_passwords.set_defaults(func=lazyRun('Passwords','runPasswordsModule'),auditType='passwords')
 	#2.n- Oradbg 
 	parser_oradbg = subparsers.add_parser('oradbg',parents=[PPoptional,PPconnection,PPoradbg,PPoutput], formatter_class=mySubFormatterClass, help='to execute a bin or script')
-	parser_oradbg.set_defaults(func=runOradbgModule,auditType='oradbg')
+	parser_oradbg.set_defaults(func=lazyRun('Oradbg','runOradbgModule'),auditType='oradbg')
 	#2.o- DBMS_LOB
 	parser_dbmslob = subparsers.add_parser('dbmslob',parents=[PPoptional,PPconnection,PPdbmsLob,PPoutput], formatter_class=mySubFormatterClass, help='to download files')
-	parser_dbmslob.set_defaults(func=runDbmsLob,auditType='dbmslob')
+	parser_dbmslob.set_defaults(func=lazyRun('DbmsLob','runDbmsLob'),auditType='dbmslob')
 	#2.o- steal Passwords (CVE-2012-313)
 	parser_passwords = subparsers.add_parser('stealremotepwds',parents=[PPoptional,PPstealRemotePass,PPoutput], formatter_class=mySubFormatterClass, help='to steal hashed passwords thanks an authentication sniffing (CVE-2012-3137)')
-	parser_passwords.set_defaults(func=runCVE20123137Module,auditType='passwords')
+	parser_passwords.set_defaults(func=lazyRun('CVE_2012_3137','runCVE20123137Module'),auditType='passwords')
 	#2.p- username like password
 	parser_usernamelikepassword = subparsers.add_parser('userlikepwd',parents=[PPoptional,PPconnection,PPusernamelikepassword,PPoutput], formatter_class=mySubFormatterClass, help='to try each Oracle username stored in the DB like the corresponding pwd')
-	parser_usernamelikepassword.set_defaults(func=runUsernameLikePassword,auditType='usernamelikepassword')
+	parser_usernamelikepassword.set_defaults(func=lazyRun('UsernameLikePassword','runUsernameLikePassword'),auditType='usernamelikepassword')
 	#2.q- smb
 	parser_smb = subparsers.add_parser('smb',parents=[PPoptional,PPconnection,PPsmb,PPoutput], formatter_class=mySubFormatterClass, help='to capture the SMB authentication')
-	parser_smb.set_defaults(func=runSMBModule,auditType='smb')
+	parser_smb.set_defaults(func=lazyRun('SMB','runSMBModule'),auditType='smb')
 	#2.q- privilegeEscalation
 	parser_privilegeEscalation = subparsers.add_parser('privesc',parents=[PPoptional,PPconnection,PPprivilegeEscalation0, PPprivilegeEscalation,PPprivilegeEscalation2,PPoutput], formatter_class=mySpecialSubFormatterClass, help='to gain elevated access')
-	parser_privilegeEscalation.set_defaults(func=runPrivilegeEscalationModule,auditType='privesc')
+	parser_privilegeEscalation.set_defaults(func=lazyRun('PrivilegeEscalation','runPrivilegeEscalationModule'),auditType='privesc')
 	#2.r- cve
 	parser_cve = subparsers.add_parser('cve',parents=[PPoptional,PPconnection,PPcve,PPoutput], formatter_class=mySubFormatterClass, help='to exploit a CVE')
-	parser_cve.set_defaults(func=runCVEXXXYYYModule,auditType='cve')
+	parser_cve.set_defaults(func=lazyRun('CVE_XXXX_YYYY','runCVEXXXYYYModule'),auditType='cve')
 	#2.s- search
 	parser_search = subparsers.add_parser('search',parents=[PPoptional,PPconnection,PPsearch,PPoutput], formatter_class=mySubFormatterClass, help='to search in databases, tables and columns')
-	parser_search.set_defaults(func=runSearchModule,auditType='search')
+	parser_search.set_defaults(func=lazyRun('Search','runSearchModule'),auditType='search')
 	#2.t- PPunwrapper
 	parser_unwrapper = subparsers.add_parser('unwrapper',parents=[PPoptional,PPconnection,PPunwrapper,PPoutput], formatter_class=mySubFormatterClass, help='to unwrap PL/SQL source code (no for 9i version)')
-	parser_unwrapper.set_defaults(func=runUnwrapperModule,auditType='unwrapper')
+	parser_unwrapper.set_defaults(func=lazyRun('Unwrapper','runUnwrapperModule'),auditType='unwrapper')
 	#2.u- clean
 	parser_clean = subparsers.add_parser('clean',parents=[PPoptional,PPclean,PPoutput], formatter_class=mySubFormatterClass, help='clean traces and logs')
 	parser_clean.set_defaults(func=runClean,auditType='clean')
@@ -828,6 +845,7 @@ def main():
 	else:
 		if ipOrNameServerHasBeenGiven(args) == False :
 			return EXIT_MISS_ARGUMENT
+	import oracledb #imported after argument parsing, so help/version stay fast
 	try:
 		cfgPath = str(Path("./conf/").resolve())
 		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")

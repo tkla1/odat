@@ -2,8 +2,6 @@ import logging
 from OracleDatabase import OracleDatabase
 from Constants import *
 from Utils import checkOptionsGivenByTheUser
-from passlib.hash import oracle11 as oracle11
-from passlib.hash import oracle10 as oracle10
 
 
 class CVE_XXXX_YYYY (OracleDatabase):
@@ -262,6 +260,7 @@ def runCVEXXXYYYModule(args):
 	if args['test-module'] == True :
 		cve.testAll()
 	if args['set-pwd-2014-4237'] != None :
+		from passlib.hash import oracle10, oracle11 #imported only when needed (slow import)
 		hash11g = oracle11.encrypt(args['set-pwd-2014-4237'][1])
 		hash10g = oracle10.encrypt(args['set-pwd-2014-4237'][1], user=args['set-pwd-2014-4237'][0])
 		logging.info("hash11g('{2}')={0} & hash10g('{2}')={1}".format(hash11g, hash10g, args['set-pwd-2014-4237'][0]))

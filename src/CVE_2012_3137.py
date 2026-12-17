@@ -1,31 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import logging, string, re, sys
+import logging, string, re, sys, os
 from Utils import execSystemCmd, checkOptionsGivenByTheUser, anAccountIsGiven, getSIDorServiceName
 from OracleDatabase import OracleDatabase
 from time import sleep
 import hashlib
-from Crypto.Cipher import AES
 from threading import Thread
 from progressbar import *
 from os import geteuid
 from Constants import *
 import oracledb
 
-#Load scapy without warnings
-tempout = sys.stdout; temperr = sys.stderr
-sys.stdout = open('/dev/null', 'w'); sys.stderr = open('/dev/null', 'w')
-try:
-	from scapy.layers.inet import IP
-	from scapy import all as scapyall #sniff, IP, Raw
-	SCAPY_AVAILABLE = True
-except ImportError:
-	SCAPY_AVAILABLE = False
-logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
-sys.stdout = tempout; sys.stderr = temperr
-if SCAPY_AVAILABLE == False :
-	logging.warning('You need to install python scapy if you want to use the CVE_2012_3137 module !')
+# scapy is heavy (~0.5 s to import) and only needed when sniffing, so it is
+# loaded on first use instead of at module import time.
+IP, scapyall, SCAPY_AVAILABLE = None, None, None
+
+def loadScapy():
+	'''
+	Import scapy (without its warnings) the first time it is needed.
+	Return True if scapy is available.
+	'''
+	global IP, scapyall, SCAPY_AVAILABLE
+	if SCAPY_AVAILABLE is not None:
+		return SCAPY_AVAILABLE
+	tempout = sys.stdout; temperr = sys.stderr
+	sys.stdout = open(os.devnull, 'w'); sys.stderr = open(os.devnull, 'w')
+	try:
+		from scapy.layers.inet import IP
+		from scapy import all as scapyall #sniff, IP, Raw
+		SCAPY_AVAILABLE = True
+	except ImportError:
+		SCAPY_AVAILABLE = False
+	finally:
+		sys.stdout.close(); sys.stderr.close()
+		sys.stdout = tempout; sys.stderr = temperr
+	logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
+	if SCAPY_AVAILABLE == False :
+		logging.warning('You need to install python scapy if you want to use the CVE_2012_3137 module !')
+	return SCAPY_AVAILABLE
 
 class CVE_2012_3137 ():
 	'''
@@ -120,6 +133,7 @@ class CVE_2012_3137 ():
 	def getAPassword(self,user):
 		'''
 		'''
+		loadScapy() #import scapy before the sniffing thread starts, so it is ready in time
 		logging.debug("Sniffing is running in a new thread")
 		a = Thread(None, self.__sniff_sessionkey_and_salt__, None, (), {'ip':self.args['server'],'port':self.args['port']})
 		a.start()
@@ -154,6 +168,7 @@ class CVE_2012_3137 ():
 	def __decryptKey__(self, session, salt, password):
 		'''
 		'''
+		from Crypto.Cipher import AES
 		pass_hash = hashlib.sha1(password+salt)
 		key = pass_hash.digest() + b'\x00\x00\x00\x00'
 		decryptor = AES.new(key,AES.MODE_CBC,b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
