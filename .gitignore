@@ -30,3 +30,9 @@ env/
 ### IDE ###
 .idea/
 .vscode/
+
+# testAllOdatModules.sh outputs
+odat-test-logs/
+odat-test-report.md
+passwd.txt
+temp.txt

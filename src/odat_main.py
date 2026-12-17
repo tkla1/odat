@@ -33,6 +33,7 @@ from Utils import (areEquals,
 				   getCredentialsFormated,
 				   getSIDorServiceNameWithType,
 				   getHostsFromFile,
+				   getOracleClientLibDir,
 				   Tee)
 
 from Constants import *
@@ -831,7 +832,10 @@ def main():
 	try:
 		cfgPath = str(Path("./conf/").resolve())
 		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+		libDir = getOracleClientLibDir()
+		if libDir is not None:
+			logging.info(f"Using Oracle Client libraries from {libDir}")
+		oracledb.init_oracle_client(lib_dir=libDir, config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
 		logging.info("python-oracledb is well configured according to parameters (thick mode)")
 		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
 	except Exception as e:

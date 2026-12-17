@@ -1,0 +1,120 @@
+name: macOS ARM64
+
+# Native Apple silicon checks: dependencies install, the ARM64 Oracle Instant
+# Client loads in thick mode, and the CLI starts. No database is needed here:
+# the database tests run in oracle-integration.yml.
+
+on:
+  push:
+    branches: [master-python3]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      # From https://www.oracle.com/database/technologies/instant-client/macos-arm64-downloads.html
+      # (the unversioned "latest" link still serves an older 23.3 build)
+      IC_VERSION: 23.26.3.0.0
+      IC_SHA256: 7e3d1faeb2b3490556f21ce5f28ddb7302616cef3dd2356c9b31bd26e70ae1c7
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        python: ["3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the runner is Apple silicon
+        run: |
+          uname -m
+          test "$(uname -m)" = "arm64"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -c "import platform, oracledb; print(platform.machine(), 'python-oracledb', oracledb.__version__)"
+
+      - name: Cache Oracle Instant Client
+        id: ic-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/instantclient-dmg
+          key: instantclient-basiclite-macos-arm64-${{ env.IC_VERSION }}
+
+      - name: Download Oracle Instant Client (Basic Light, ARM64)
+        if: steps.ic-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/instantclient-dmg
+          curl -fsSL --retry 4 -o ~/instantclient-dmg/instantclient.dmg \
+            "https://download.oracle.com/otn_software/mac/instantclient/${IC_VERSION//./}/instantclient-basiclite-macos.arm64-${IC_VERSION}.dmg"
+          echo "${IC_SHA256}  $HOME/instantclient-dmg/instantclient.dmg" | shasum -a 256 -c -
+
+      - name: Install Oracle Instant Client
+        run: |
+          # install_ic.sh copies from /Volumes/instantclient-*-macos.arm64-* to
+          # ~/Downloads/instantclient_<major>_<minor>, so keep the default mount point
+          /usr/bin/hdiutil attach -nobrowse -readonly ~/instantclient-dmg/instantclient.dmg
+          volume="$(ls -d /Volumes/instantclient-*-macos.arm64-* | head -1)"
+          (cd "$volume" && sh ./install_ic.sh)
+          /usr/bin/hdiutil detach "$volume"
+          ic_dir="$(ls -d "$HOME"/Downloads/instantclient_* | sort -V | tail -1)"
+          echo "Instant Client in $ic_dir"
+          file "$ic_dir/libclntsh.dylib"
+          echo "IC_DIR=$ic_dir" >> "$GITHUB_ENV"
+
+      - name: Thick mode initialisation (python-oracledb)
+        run: |
+          python - <<'PY'
+          import os, oracledb
+          oracledb.init_oracle_client(lib_dir=os.environ["IC_DIR"])
+          print("thick mode:", not oracledb.is_thin_mode())
+          print("client version:", oracledb.clientversion())
+          assert not oracledb.is_thin_mode()
+          PY
+
+      - name: odat -h and module help
+        run: |
+          ./odat.py -h
+          for module in all tnscmd tnspoison sidguesser snguesser passwordguesser utlhttp httpuritype \
+                        utltcp ctxsys externaltable dbmsxslprocessor dbmsadvisor utlfile dbmsscheduler \
+                        java passwordstealer oradbg dbmslob stealremotepwds userlikepwd smb privesc \
+                        cve search unwrapper clean; do
+            echo "::group::$module -h"
+            ./odat.py "$module" -h > /dev/null
+            echo "::endgroup::"
+          done
+
+      - name: ODAT loads the Instant Client by itself (auto-detect in ~/Downloads)
+        run: |
+          # No database is reachable: the connection fails, but the thick mode
+          # initialisation that comes first must succeed.
+          ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-init.log 2>&1 || true
+          cat odat-init.log
+          grep -q "well configured according to parameters (thick mode)" odat-init.log
+          if grep -q "Traceback (most recent call last)" odat-init.log; then exit 1; fi
+
+      - name: ODAT honours ODAT_ORACLE_CLIENT_LIB_DIR
+        run: |
+          mv "$IC_DIR" "$HOME/ic-moved"
+          ODAT_ORACLE_CLIENT_LIB_DIR="$HOME/ic-moved" ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-env.log 2>&1 || true
+          cat odat-env.log
+          grep -q "Using Oracle Client libraries from $HOME/ic-moved" odat-env.log
+          grep -q "well configured according to parameters (thick mode)" odat-env.log

@@ -577,7 +577,10 @@ class Texttable:
                         else:
                             maxi[col] = maxi[col] + free_part
                             free -= free_part
-        self._width = maxi
+        # With many columns and a narrow max_width (e.g. 80 columns when stdout
+        # is not a terminal, as in CI), the integer division above can give 0,
+        # which makes textwrap raise "invalid width 0". Keep every column >= 1.
+        self._width = [max(1, w) for w in maxi]
 
     def _check_align(self):
         """Check if alignment has been specified, set default one if not

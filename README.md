@@ -228,6 +228,26 @@ pip3 install pyinstaller
 
 > __Good job if you have no errors:)__
 
+Testing and CI
+====
+
+`testAllOdatModules.sh` runs every module against a disposable lab database. It is a regression test for ODAT itself, never an audit tool. It is configured with environment variables (see the header of the script), for example against a local Oracle Database Free container:
+
+```bash
+docker run -d --name oracle-free -p 1521:1521 -e ORACLE_PASSWORD=MyLabPwd1 gvenzl/oracle-free:23-faststart
+ODAT_TEST_HOST=127.0.0.1 ODAT_TEST_SERVICE=FREEPDB1 ODAT_TEST_USER=SYSTEM ODAT_TEST_PASSWORD=MyLabPwd1 \
+ODAT_TEST_PROFILE=oracle-free ODAT_TEST_WAIT=300 ./testAllOdatModules.sh
+```
+
+It stops with exit code 2 when the database cannot be reached or the credentials are refused, and exits with 1 when a test fails (non-zero exit code or a Python traceback). A profile in `tests/profiles/` lists the tests to skip and the tests that are known to be unsupported on a kind of database, each with its reason, so that they are reported apart from real regressions.
+
+Two GitHub Actions workflows run on every pull request:
+
+* `macos-arm64.yml`: on Apple silicon runners (`macos-15`, `macos-26`), installs the dependencies and the ARM64 Instant Client, checks thick mode initialisation and that every module's help loads.
+* `oracle-integration.yml`: on an ARM64 Linux runner (`ubuntu-24.04-arm`), starts Oracle AI Database 26ai Free (`gvenzl/oracle-free`) as a service container and runs `testAllOdatModules.sh` with the `oracle-free` profile. The report is in the job summary and the logs are uploaded as an artifact.
+
+On macOS, `DYLD_LIBRARY_PATH` is not reliable, so ODAT looks for the Instant Client itself: set `ODAT_ORACLE_CLIENT_LIB_DIR` to its folder, or leave the newest `instantclient_*` folder in `~/Downloads` (where Oracle's `install_ic.sh` puts it), `~`, `/opt/oracle` or `/usr/local/lib`.
+
 Docs and examples
 ====
 

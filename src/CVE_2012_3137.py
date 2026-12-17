@@ -102,7 +102,11 @@ class CVE_2012_3137 ():
 						return True
 			return False
 		self.__resetSessionKeyValueAndSalt__()
-		scapyall.sniff(filter="tcp and host {0} and port {1}".format(ip,port), count=self.MAX_PACKET_TO_CAPTURE, timeout=self.TIMEOUT, stop_filter=customAction,store=False)
+		try:
+			scapyall.sniff(filter="tcp and host {0} and port {1}".format(ip,port), count=self.MAX_PACKET_TO_CAPTURE, timeout=self.TIMEOUT, stop_filter=customAction,store=False)
+		except Exception as e:
+			# Runs in a thread: an uncaught error (no root, no libpcap) would only print a traceback
+			logging.error("Impossible to sniff packets (root privileges and libpcap are needed): {0}".format(e))
 		return sessionKey, salt
 
 	def __try_to_connect__(self, user):
