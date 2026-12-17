@@ -320,30 +320,23 @@ def getHostsFromFile(filename):
 
 
 
-def getOracleClientLibDir():
+def getOracleClientLibDir(args=None):
 	'''
 	Returns the folder holding the Oracle Instant Client libraries to give to
 	oracledb.init_oracle_client(lib_dir=...), or None to let python-oracledb
-	search its default locations.
-	1. ODAT_ORACLE_CLIENT_LIB_DIR env variable, if set (e.g. by a Homebrew wrapper)
-	2. On macOS only: the newest instantclient_* folder in ~/Downloads (where
-	   Oracle's install_ic.sh puts it), ~ , /opt/oracle or /usr/local/lib.
-	   DYLD_LIBRARY_PATH cannot be relied on there: macOS strips it from
-	   processes started through protected binaries such as /usr/bin/env.
-	On Linux, use ldconfig or LD_LIBRARY_PATH as usual.
+	use its default search.
+	The folder is only ever given explicitly, never searched for:
+	1. the --client-lib-dir option
+	2. the ODAT_ORACLE_CLIENT_LIB_DIR env variable (e.g. set by a Homebrew wrapper)
+	On macOS, DYLD_LIBRARY_PATH cannot be relied on (it is stripped from
+	processes started through protected binaries such as /usr/bin/env), so one
+	of these is needed there. On Linux, ldconfig or LD_LIBRARY_PATH also work.
 	'''
-	import glob, re
-	libDir = os.environ.get('ODAT_ORACLE_CLIENT_LIB_DIR')
-	if libDir:
-		return os.path.expanduser(libDir)
-	if sys.platform != 'darwin':
+	libDir = None
+	if args is not None:
+		libDir = args.get('client-lib-dir')
+	if not libDir:
+		libDir = os.environ.get('ODAT_ORACLE_CLIENT_LIB_DIR')
+	if not libDir:
 		return None
-	candidates = []
-	for aBase in ('~/Downloads', '~', '/opt/oracle', '/usr/local/lib'):
-		for aDir in glob.glob(os.path.join(os.path.expanduser(aBase), 'instantclient_*')):
-			if os.path.isfile(os.path.join(aDir, 'libclntsh.dylib')):
-				candidates.append(aDir)
-	if not candidates:
-		return None
-	versionOf = lambda d: [int(x) for x in re.findall(r'\d+', os.path.basename(d))]
-	return max(candidates, key=versionOf)
+	return os.path.expanduser(libDir)

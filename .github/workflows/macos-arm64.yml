@@ -102,19 +102,26 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: ODAT loads the Instant Client by itself (auto-detect in ~/Downloads)
+      - name: Without a client folder, ODAT says how to give one
         run: |
-          # No database is reachable: the connection fails, but the thick mode
-          # initialisation that comes first must succeed.
-          ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-init.log 2>&1 || true
-          cat odat-init.log
-          grep -q "well configured according to parameters (thick mode)" odat-init.log
-          if grep -q "Traceback (most recent call last)" odat-init.log; then exit 1; fi
+          # ODAT never searches folders for the Instant Client. No database is
+          # reachable here: only the thick mode initialisation is checked.
+          ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-noclient.log 2>&1 || true
+          cat odat-noclient.log
+          grep -q "client-lib-dir or the ODAT_ORACLE_CLIENT_LIB_DIR env variable" odat-noclient.log
+          if grep -q "Traceback (most recent call last)" odat-noclient.log; then exit 1; fi
 
       - name: ODAT honours ODAT_ORACLE_CLIENT_LIB_DIR
         run: |
-          mv "$IC_DIR" "$HOME/ic-moved"
-          ODAT_ORACLE_CLIENT_LIB_DIR="$HOME/ic-moved" ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-env.log 2>&1 || true
+          ODAT_ORACLE_CLIENT_LIB_DIR="$IC_DIR" ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv > odat-env.log 2>&1 || true
           cat odat-env.log
-          grep -q "Using Oracle Client libraries from $HOME/ic-moved" odat-env.log
+          grep -q "Using Oracle Client libraries from $IC_DIR" odat-env.log
           grep -q "well configured according to parameters (thick mode)" odat-env.log
+          if grep -q "Traceback (most recent call last)" odat-env.log; then exit 1; fi
+
+      - name: ODAT honours --client-lib-dir
+        run: |
+          ./odat.py tnscmd -s 127.0.0.1 -p 1 --ping -vv --client-lib-dir "$IC_DIR" > odat-opt.log 2>&1 || true
+          cat odat-opt.log
+          grep -q "Using Oracle Client libraries from $IC_DIR" odat-opt.log
+          grep -q "well configured according to parameters (thick mode)" odat-opt.log
