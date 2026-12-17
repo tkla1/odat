@@ -557,6 +557,7 @@ def main():
 	PPpassguesser.add_argument('--separator', dest='separator', default='/', help='separator between login and password (default: %(default)s)')
 	PPpassguesser.add_argument('--both-ul', dest='both-upper-lower', action='store_true', help='test each password in lower case and upper case (default: %(default)s)')
 	PPpassguesser.add_argument('--random-order', dest='random-order', action='store_true',help='test accounts in random order (default: %(default)s)')
+	PPpassguesser.add_argument('--threads', dest='threads', type=int, default=1, metavar='N', help='number of parallel login attempts (default: %(default)s = serial). Use >1 to emulate real-world attack speed against servers that throttle failed logins. Implies --force-retry and disables interactive prompts.')
 	#1.5- Parent parser: URL_HTTP
 	PPutlhttp = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPutlhttp._optionals.title = "http commands"
